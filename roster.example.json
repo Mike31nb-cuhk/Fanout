@@ -1,0 +1,38 @@
+{
+  "defaults": {
+    "parent": "~/Projects",
+    "port": 7788,
+    "autoHandoff": true,
+    "gitInit": false
+  },
+  "hosts": {
+    "claude": { "bin": "claude", "route": "bg" },
+    "codex": {
+      "bin": "/usr/lib/chatgpt/resources/codex",
+      "route": "headless",
+      "approvalPolicy": "on-request",
+      "approvalsReviewer": "auto_review",
+      "sandbox": "workspace-write"
+    },
+    "cursor": { "route": "cdp", "modelSetter": "keybinding", "restoreModel": "glm-5p3[reasoning=max]" },
+    "antigravity": { "route": "ls", "permissions": "turbo" }
+  },
+  "agents": [
+    { "id": "fable", "name": "Claude Fable 5.2", "host": "claude", "model": "claude-fable-5-2", "effort": "max", "permissionMode": "auto" },
+    { "id": "opus", "name": "Claude Opus 5.5", "host": "claude", "model": "claude-opus-5-5", "effort": "max", "permissionMode": "auto" },
+    { "id": "astra-ultra", "was": ["astra6.2-ultra"], "name": "GPT-6.2 Astra Ultra", "host": "codex", "model": "gpt-6.2-astra", "effort": "ultra" },
+    { "id": "astra", "was": ["astra6.2"], "name": "GPT-6.2 Astra", "host": "codex", "model": "gpt-6.2-astra", "effort": "max", "maxEffort": "max" },
+    { "id": "sol-ultra", "was": ["sol6.2-ultra"], "name": "GPT-6.2 Sol Ultra", "host": "codex", "model": "gpt-6.2-sol", "effort": "ultra" },
+    { "id": "sol", "was": ["sol6.2"], "name": "GPT-6.2 Sol", "host": "codex", "model": "gpt-6.2-sol", "effort": "max", "maxEffort": "max" },
+    { "id": "muse", "name": "Muse Wonder", "host": "cursor", "model": "muse-wonder-1.0[reasoning=high]", "label": "Muse Wonder High" },
+    { "id": "glm5.3", "name": "GLM 5.3", "host": "cursor", "model": "glm-5p3[reasoning=max]", "label": "GLM 5.3 Max" },
+    { "id": "kimik3", "name": "Kimi K3", "host": "cursor", "model": "kimi-k3[reasoning=max]", "label": "Kimi K3 Max" },
+    { "id": "grok", "name": "Grok 4.7", "host": "cursor", "model": "grok-4.7[reasoning_effort=xhigh]", "label": "Grok 4.7 Extra High" },
+    { "id": "composer", "name": "Composer 2.5", "host": "cursor", "model": "composer-2.5", "label": "Composer 2.5" },
+    { "id": "carbon", "name": "Gemini 4 Carbon", "host": "antigravity", "model": "gemini-4-carbon", "effort": "max" },
+    { "id": "neon", "name": "Gemini 4 Neon", "host": "antigravity", "model": "gemini-4-neon", "effort": "max" },
+    { "id": "argon", "name": "Gemini 4 Argon", "host": "antigravity", "model": "gemini-4-argon", "effort": "max" },
+    { "id": "hydrogen", "name": "Gemini 4 Hydrogen", "host": "antigravity", "model": "gemini-4-hydrogen", "effort": "max" },
+    { "id": "opus-agy", "name": "Claude Opus 5.5 (Antigravity)", "host": "antigravity", "model": "claude-opus-5-5", "effort": "max" }
+  ]
+}

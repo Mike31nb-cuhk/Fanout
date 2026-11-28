@@ -1,0 +1,16 @@
+node_modules/
+spikes/out/
+__pycache__/
+.claude/
+
+# your own Roster (copy roster.example.json)
+roster.json
+
+# Desk (the session viewer) is a separate repository
+DESK.md
+bin/desk.mjs
+public/desk.html
+public/desk-icon.svg
+public/desk-login.html
+src/desk/
+test/desk*.test.mjs

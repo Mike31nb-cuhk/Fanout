@@ -1,0 +1,22 @@
+{
+  "name": "fanout",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Send one prompt to coding agents in Claude Code, Codex, Cursor and Antigravity at once, then have agents review, score and sum up the answers",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mike31nb-cuhk/Fanout.git"
+  },
+  "type": "module",
+  "bin": {
+    "fanout": "bin/fanout.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --no-warnings --test test/*.test.mjs",
+    "serve": "node --no-warnings bin/fanout.mjs serve"
+  }
+}

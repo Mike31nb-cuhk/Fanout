@@ -1,0 +1,1134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fanout</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2026; --muted: #69707d; --line: #e3e6eb;
+    --accent: #3b5bdb; --accent-text: #ffffff;
+    --run: #1c7ed6; --ok: #2b8a3e; --warn: #e67700; --bad: #c92a2a; --manual: #7048e8; --idle-bg: #ebfbee;
+    --chip: #f1f3f5; --code: #f8f9fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171b; --panel: #1d2026; --text: #e7e9ee; --muted: #9aa1ad; --line: #2c313a;
+      --accent: #748ffc; --accent-text: #0b0d12;
+      --run: #4dabf7; --ok: #69db7c; --warn: #ffa94d; --bad: #ff8787; --manual: #b197fc; --idle-bg: #1f2d22;
+      --chip: #262a31; --code: #191c21;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Noto Sans CJK SC", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0 8px 0 0; letter-spacing: .2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--chip); font-size: 12.5px; cursor: default; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .quota { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .quota .host { display: inline-flex; align-items: center; gap: 6px; }
+  .quota .host b { color: var(--text); font-weight: 600; }
+  .quota .win { display: inline-flex; align-items: center; gap: 4px; }
+  .quota .bar { width: 38px; height: 6px; border-radius: 3px; background: var(--chip); overflow: hidden; display: inline-block; }
+  .quota .bar i { display: block; height: 100%; background: var(--ok); }
+  .quota .bar i.warn { background: var(--warn); } .quota .bar i.bad { background: var(--bad); }
+  .quota a { color: var(--accent); text-decoration: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  main { display: grid; grid-template-columns: minmax(320px, 430px) 1fr; gap: 16px; padding: 16px 20px; align-items: start; }
+  main > * { min-width: 0; } /* a grid column must not grow to fit a long unbreakable line (a path, a URL) */
+  .card, .md, .step, .summary, .error, .wf-line, .hint { overflow-wrap: anywhere; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .panel h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: none; }
+  label.field { display: block; margin-bottom: 10px; }
+  label.field > span { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+  select.field-select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+  input[type=text], textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+  textarea { min-height: 220px; resize: vertical; font-size: 13.5px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-all; }
+  .agents { display: grid; gap: 6px; margin: 4px 0 10px; }
+  .agent-option { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .agent-option.disabled { opacity: .5; }
+  .agent-option small { color: var(--muted); }
+  .host-group { border: 1px solid var(--line); border-radius: 8px; }
+  .host-group.disabled { opacity: .5; }
+  .host-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
+  .host-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; text-align: left; }
+  .host-toggle .caret { display: inline-block; width: 1em; color: var(--muted); transition: transform .15s; }
+  .host-group.open .caret { transform: rotate(90deg); }
+  .host-toggle small { color: var(--muted); }
+  .host-toggle .host-picked { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .host-group.open .host-picked { display: none; }
+  .host-body { display: grid; gap: 2px; padding: 0 8px 8px 30px; }
+  .host-body[hidden] { display: none; }
+  .host-body .agent-option { border: 0; padding: 3px 6px; border-radius: 6px; }
+  .host-body .agent-option:hover { background: var(--chip); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; padding: 8px 16px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .drop { border: 1px dashed var(--line); border-radius: 8px; padding: 10px; text-align: center; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+  .drop.over { border-color: var(--accent); color: var(--accent); }
+  .files { font-size: 12.5px; margin-top: 6px; }
+  .board-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .board-head h2 { margin: 0; font-size: 16px; color: var(--text); }
+  .board-head .hint { margin: 0; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: var(--panel); }
+  .card.idle { background: var(--idle-bg); }
+  .review-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; }
+  .review-bar select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .card.review { border: 1px solid var(--accent); }
+  .followup { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  .followup textarea { min-height: 64px; }
+  .fu-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+  .fu-agents { display: flex; gap: 10px; flex-wrap: wrap; flex: 1; }
+  .fu-agents label.off { opacity: .45; }
+  .steer-tag { font-size: 11px; padding: 0 5px; border-radius: 6px; background: var(--chip); color: var(--warn); }
+  .fu-row input[type=file] { font-size: 12px; max-width: 220px; }
+  .round-block { margin: 0 0 12px; }
+  .round-block > summary { color: var(--text); font-size: 14px; margin-bottom: 8px; }
+  .round-block > summary .meta { margin-left: 6px; }
+  .round-q { color: var(--muted); font-size: 12.5px; margin-top: 3px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .card.round-card { padding: 8px 12px; margin-bottom: 8px; }
+  .round-head { font-size: 14px; font-weight: 600; margin: 4px 0 8px; }
+  table.scores { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  table.scores th, table.scores td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.scores th { color: var(--muted); font-weight: 600; }
+  table.scores td.score { font-weight: 700; white-space: nowrap; }
+  .review-summary { margin-top: 8px; font-size: 13px; white-space: pre-wrap; }
+  .wf { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 8px 0 0; font-size: 13px; }
+  .wf > summary { cursor: pointer; color: var(--text); }
+  .wf-row { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: baseline; margin-top: 6px; }
+  .wf-row > .hint { min-width: 3.5em; margin: 0; }
+  .wf-picks label { white-space: nowrap; margin-right: 6px; }
+  .wf-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; margin: 0 0 8px; }
+  .wf-line button { padding: 2px 8px; font-size: 12.5px; }
+  .stats { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; }
+  .stats > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+  .stats .scroll { overflow-x: auto; }
+  .stats table { border-collapse: collapse; margin-top: 4px; font-size: 12.5px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .stats .num { display: inline-block; min-width: 2.2em; }
+  .stats th, .stats td { text-align: left; padding: 2px 12px 2px 0; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+  .stats th { color: var(--muted); font-weight: 600; }
+  .stats td.rank { color: var(--muted); padding-right: 8px; }
+  .stats td.avg { font-weight: 700; }
+  .stats .bar { display: inline-block; width: 44px; height: 5px; border-radius: 3px; background: var(--chip); vertical-align: middle; margin-left: 6px; overflow: hidden; }
+  .stats .bar i { display: block; height: 100%; background: var(--accent); }
+  .stats th.rv, .stats td.rv { text-align: center; padding: 2px 6px; }
+  .stats th.rv small { font-weight: 400; font-size: 11px; margin-left: 2px; }
+  .stats td.rv { font-weight: 600; }
+  .stats .self { text-decoration: underline dotted; cursor: help; }
+  .card.metareview { border: 1px solid var(--accent); }
+  details.card > summary.card-top { list-style: none; color: inherit; font-size: inherit; }
+  details.card > summary.card-top::-webkit-details-marker { display: none; }
+  details.card > summary.card-top::before { content: '▾'; color: var(--muted); font-size: 12px; width: 10px; }
+  details.card:not([open]) > summary.card-top::before { content: '▸'; }
+  .md { font-size: 14px; line-height: 1.75; margin-top: 6px; }
+  .md h4 { margin: 12px 0 4px; font-size: 14px; }
+  .md p { margin: 6px 0; }
+  .md ul, .md ol { margin: 4px 0; padding-left: 22px; }
+  .md code { background: var(--code); padding: 1px 4px; border-radius: 4px; font-size: 12.5px; }
+  .md .link { text-decoration: underline dotted; cursor: help; }
+  .md a.local { color: var(--accent); text-decoration: none; cursor: pointer; }
+  .md a.local:hover { text-decoration: underline; }
+  .md pre { background: var(--code); padding: 8px 10px; border-radius: 8px; overflow-x: auto; font-size: 12.5px; }
+  .md table { border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+  .md th, .md td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+  .card-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .card-top b { font-size: 15px; }
+  .meta { color: var(--muted); font-size: 12.5px; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; color: #fff; background: var(--muted); }
+  .badge.running, .badge.dispatching { background: var(--run); } .badge.idle { background: var(--ok); }
+  .badge.needs-input { background: var(--warn); } .badge.failed { background: var(--bad); } .badge.manual { background: var(--manual); }
+  .step { margin-top: 4px; font-size: 13px; }
+  .error { color: var(--bad); font-size: 13px; margin-top: 4px; }
+  .summary { margin-top: 6px; font-size: 13px; color: var(--text); opacity: .9; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .actions { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .actions button { padding: 4px 10px; font-size: 12.5px; }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  pre.log { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 6px 0 0; }
+  .recent { margin-top: 16px; }
+  .recent a { display: block; padding: 4px 0; color: var(--text); text-decoration: none; font-size: 13px; }
+  .recent a:hover { color: var(--accent); }
+  .recent a.current { font-weight: 600; color: var(--accent); }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100% - 32px); }
+  .toast.show { opacity: .95; }
+  .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1 style="display:flex;align-items:center;gap:8px"><img src="/icon.svg" alt="" width="22" height="22">fanout</h1>
+  <a href="/arena" style="color:var(--accent);text-decoration:none;font-size:13px" title="每个模型在所有 Task 里的平均分、用时、token">Arena</a>
+  <span id="doctor"></span>
+  <button id="recheck" title="重新检查各 Host app">重新检查</button>
+  <span id="quota" class="quota" title="点击刷新额度"></span>
+</header>
+<main>
+  <section>
+    <form id="form" class="panel" autocomplete="off">
+      <h2>新建 Task</h2>
+      <label class="field"><span>Task 名</span><input type="text" id="name" placeholder="WhatShouldIDo" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,80}"></label>
+      <label class="field"><span>父目录</span><input type="text" id="parent" list="parents"><datalist id="parents"></datalist>
+        <div class="hint" id="preview"></div></label>
+      <label class="field"><span>Query <span id="count"></span></span><textarea id="query" placeholder="发给每个 Agent 的内容" required></textarea></label>
+      <label class="field"><span>附件（复制进每个 Workspace 的 _inputs/）</span>
+        <div class="drop" id="drop">拖文件到这里，或点击选择<input type="file" id="files" multiple hidden></div>
+        <div class="files" id="fileList"></div></label>
+      <span class="hint">Agent</span>
+      <div class="agents" id="agents"></div>
+      <label class="field"><span>Effort（统一，三家各自换算）</span>
+        <select id="effort" class="field-select">
+          <option value="">按 Roster（各 Agent 自己的默认）</option>
+          <option value="low">low（省钱测试）</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="max">最高（各 Agent 的最高档：Claude max · Codex 带 -ultra 的 ultra、其余 max · Cursor、Antigravity 各模型最高档）</option>
+        </select></label>
+      <details class="wf" id="wf-box"><summary id="wf-summary">答完后自动：不自动</summary>
+        <div class="wf-row"><span class="hint">reviewer</span><span class="wf-picks" id="wf-reviewers"></span></div>
+        <div class="wf-row"><span class="hint">meta reviewer</span><span class="wf-picks" id="wf-metas"></span></div>
+        <div class="wf-row"><label><input type="checkbox" id="wf-blind"> 匿名 review</label><span>review effort <select id="wf-effort"></select></span></div>
+        <div class="hint">全部答完（最多等 2 小时）就发起这些 review；review 都写完（最多等 1 小时）再发起 meta review。追问也可以勾上同样的流程。</div>
+      </details>
+      <div class="row" style="margin-top:12px"><button class="primary" type="submit" id="go">分发</button></div>
+    </form>
+    <div class="panel recent"><h2>历史 Task</h2><div id="recent"></div></div>
+  </section>
+  <section class="panel" id="board">
+    <div id="board-head"><div class="empty">还没有 Task。左边填好 Query，点「分发」。</div></div>
+    <details id="add-box" class="followup" hidden><summary>补充 Agent：同一个 Query 发给这个 Task 里还没有的 Agent，和其他 answer 一起 review</summary>
+      <div class="fu-row"><span class="fu-agents" id="add-agents"></span><button class="primary" id="add-go" disabled>补充分发</button></div>
+    </details>
+    <div id="followup" class="followup" hidden>
+      <textarea id="fu-text" placeholder="发给选中的 Agent 的原会话：空闲的开始新一轮（追问），还在跑的插进它当前这一轮（插话，标着「插话」），都沿用各自的模型和 effort。Codex、Cursor、Antigravity 自动发；Claude 的会话会依次打开，消息在剪贴板里，你按 Ctrl+V、回车。"></textarea>
+      <div class="fu-row"><span class="fu-agents" id="fu-agents"></span><label id="fu-wf-label" class="hint" style="margin:0"><input type="checkbox" id="fu-wf"> 这一轮也自动 review → meta review</label><input type="file" id="fu-files" multiple title="附件：复制进各 Workspace 的 _inputs/"><button class="primary" id="fu-go" disabled>发送</button></div>
+      <div class="hint" id="fu-steer"></div>
+    </div>
+    <div id="board-body"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const state = { roster: null, doctor: null, tasks: new Map(), logs: new Map(), current: null, files: [] };
+
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+async function post(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
+
+// ---------------------------------------------------------------- doctor + roster
+// Roster Agents renamed later keep their former ids in `was` (astra6.2 → astra): older Tasks show them by the new name.
+let renamedFor = null;
+let renamedIds = new Map();
+/** An Agent id as the Roster names it now (unless the Task also has an Agent by that name). */
+function nameOf(id, task) {
+  if (renamedFor !== state.roster) {
+    renamedFor = state.roster;
+    renamedIds = new Map((state.roster?.agents ?? []).flatMap((a) => (a.was ?? []).map((w) => [w, a.id])));
+  }
+  const now = renamedIds.get(id);
+  return now && !task?.agents?.some((a) => a.id === now) ? now : id;
+}
+/** The Roster id now for one remembered in this browser, maybe from before a rename. */
+const currentId = (id) => (state.roster?.agents ?? []).find((a) => a.id === id || a.was?.includes(id))?.id;
+
+function hostHealth(host) {
+  const checks = state.doctor?.[host];
+  if (!checks) return { cls: '', title: '检查中…' };
+  const bad = checks.filter((c) => !c.ok && !c.warnOnly);
+  const warn = checks.filter((c) => !c.ok && c.warnOnly);
+  const title = checks.map((c) => `${c.ok ? '✓' : c.warnOnly ? '!' : '✗'} ${c.name}: ${c.detail}${!c.ok && c.fix ? ` → ${c.fix}` : ''}`).join('\n');
+  return { cls: bad.length ? 'bad' : warn.length ? 'warn' : 'ok', title, bad: bad.length > 0 };
+}
+
+// Host apps in display order (the Agent picker groups by these; unknown hosts go last).
+const HOSTS = [['codex', 'Codex'], ['claude', 'Claude Code'], ['antigravity', 'Antigravity'], ['cursor', 'Cursor']];
+const hostName = (h) => HOSTS.find(([k]) => k === h)?.[1] ?? h;
+/** [[host, agents]] in HOSTS order, Roster order within a host. */
+function byHost(agents) {
+  const order = [...HOSTS.map(([k]) => k), ...new Set(agents.map((a) => a.host))];
+  return [...new Set(order)].map((h) => [h, agents.filter((a) => a.host === h)]).filter(([, list]) => list.length);
+}
+
+function renderDoctor() {
+  $('doctor').innerHTML = HOSTS
+    .map(([h, n]) => { const s = hostHealth(h); return `<span class="chip" title="${esc(s.title)}"><span class="dot ${s.cls}"></span>${n}</span>`; })
+    .join(' ');
+  renderAgentOptions();
+  renderWorkflowPicker();
+}
+
+// Choices kept across reloads, in this browser only (localStorage; ignored when unavailable).
+function recall(key, fallback) { try { return JSON.parse(localStorage.getItem(`fanout.${key}`)) ?? fallback; } catch { return fallback; } }
+function remember(key, value) { try { localStorage.setItem(`fanout.${key}`, JSON.stringify(value)); } catch {} }
+/** id → picked, for every Agent the user ticked or unticked; untouched Agents follow the Roster's `enabled`. */
+const agentPicks = recall('agentPicks', {});
+
+const pickedAgents = () => [...document.querySelectorAll('#agents input[data-agent]:checked')].map((i) => i.value);
+const openHosts = new Set(recall('openHosts', []));
+
+/** Agent picker: one collapsible group per Host app; the group's checkbox selects all its Agents. */
+function renderAgentOptions() {
+  if (!state.roster) return;
+  const first = !$('agents').children.length;
+  const checked = new Set(pickedAgents());
+  $('agents').innerHTML = byHost(state.roster.agents).map(([host, list]) => {
+    const health = hostHealth(host);
+    const open = openHosts.has(host);
+    const rows = list.map((a) => {
+      const on = !health.bad && (first ? agentPicks[a.id] ?? (a.was ?? []).map((w) => agentPicks[w]).find((v) => v !== undefined) ?? a.enabled !== false : checked.has(a.id));
+      return `<label class="agent-option"><input type="checkbox" data-agent value="${esc(a.id)}" ${on ? 'checked' : ''} ${health.bad ? 'disabled' : ''}>
+        <b>${esc(a.id)}</b> <small>${esc(a.label ?? a.model)}${a.effort ? ` · ${esc(a.effort)}` : ''}</small></label>`;
+    }).join('');
+    return `<div class="host-group ${health.bad ? 'disabled' : ''} ${open ? 'open' : ''}" data-host="${esc(host)}">
+      <div class="host-head"><input type="checkbox" data-host-all ${health.bad ? 'disabled' : ''} aria-label="${esc(hostName(host))} 全选">
+        <button type="button" class="host-toggle" aria-expanded="${open}"><span class="caret">▸</span><b>${esc(hostName(host))}</b>
+          <span class="dot ${health.cls}" title="${esc(health.title)}"></span><small class="host-count"></small><small class="host-picked"></small></button></div>
+      <div class="host-body" ${open ? '' : 'hidden'}>${rows}</div></div>`;
+  }).join('');
+  syncHostGroups();
+}
+
+/** Group checkbox (checked / partial / empty), the n/N count and, when collapsed, which Agents are picked. */
+function syncHostGroups() {
+  for (const g of document.querySelectorAll('#agents .host-group')) {
+    const boxes = [...g.querySelectorAll('input[data-agent]')];
+    const on = boxes.filter((b) => b.checked);
+    const all = g.querySelector('input[data-host-all]');
+    all.checked = on.length > 0 && on.length === boxes.length;
+    all.indeterminate = on.length > 0 && on.length < boxes.length;
+    g.querySelector('.host-count').textContent = `${on.length}/${boxes.length}`;
+    g.querySelector('.host-picked').textContent = on.map((b) => b.value).join(', ');
+  }
+}
+
+$('agents').addEventListener('change', (e) => {
+  if (e.target.matches('input[data-host-all]')) {
+    for (const b of e.target.closest('.host-group').querySelectorAll('input[data-agent]:not(:disabled)')) b.checked = e.target.checked;
+  }
+  // Only boxes the user could change: an Agent greyed out by a failing Host app keeps its last choice.
+  for (const b of document.querySelectorAll('#agents input[data-agent]:not(:disabled)')) agentPicks[b.value] = b.checked;
+  remember('agentPicks', agentPicks);
+  syncHostGroups();
+});
+$('agents').addEventListener('click', (e) => {
+  const btn = e.target.closest('.host-toggle');
+  if (!btn) return;
+  const g = btn.closest('.host-group');
+  const open = !g.classList.contains('open');
+  g.classList.toggle('open', open);
+  g.querySelector('.host-body').hidden = !open;
+  btn.setAttribute('aria-expanded', open);
+  open ? openHosts.add(g.dataset.host) : openHosts.delete(g.dataset.host);
+  remember('openHosts', [...openHosts]);
+});
+
+function renderPreview() {
+  const name = $('name').value.trim() || '<Task>';
+  const parent = ($('parent').value.trim() || '~').replace(/\/$/, '');
+  const ids = pickedAgents();
+  $('preview').textContent = `${parent}/${name}/${name}-{${ids.join(',')}}`;
+  $('count').textContent = $('query').value ? `· ${$('query').value.length} 字` : '';
+}
+
+// ---------------------------------------------------------------- attachments
+function addFiles(list) {
+  for (const f of list) if (!state.files.some((x) => x.name === f.name && x.size === f.size)) state.files.push(f);
+  $('fileList').innerHTML = state.files.map((f, i) => `${esc(f.name)} <small>(${Math.ceil(f.size / 1024)} KB)</small> <a href="#" data-i="${i}">移除</a>`).join('<br>');
+}
+$('drop').onclick = () => $('files').click();
+$('files').onchange = (e) => addFiles(e.target.files);
+$('fileList').onclick = (e) => { if (e.target.dataset.i) { e.preventDefault(); state.files.splice(+e.target.dataset.i, 1); addFiles([]); } };
+for (const ev of ['dragenter', 'dragover']) $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.remove('over'); });
+$('drop').addEventListener('drop', (e) => addFiles(e.dataTransfer.files));
+const toB64 = (file) => file.arrayBuffer().then((buf) => {
+  let bin = '';
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+});
+
+// ---------------------------------------------------------------- effort
+const EFFORTS = [['', '按 Roster'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['max', '最高']];
+/** What an Agent will run at under a unified level (Cursor is resolved to the model's own levels at dispatch). */
+function effectiveEffort(a, level) {
+  if (!level) return a.effort ?? (a.label ?? '').split(' ').at(-1) ?? '默认';
+  if (level === 'max' && a.maxEffort) return a.maxEffort;
+  if (a.host === 'codex') return level === 'max' ? 'ultra' : level;
+  if (a.host === 'cursor') return level === 'max' ? '该模型最高档' : `${level}（或最近的一档）`;
+  return level;
+}
+
+// ---------------------------------------------------------------- Workflow: after the answers, Reviews → Meta-review
+const wfUi = { reviewers: [], metaReviewers: [], blind: true, effort: 'max', ...recall('workflow', {}) };
+const wfOptions = () => (wfUi.reviewers.length ? { reviewers: wfUi.reviewers, metaReviewers: wfUi.metaReviewers, blind: wfUi.blind, effort: wfUi.effort } : null);
+const wfText = (w) => (w ? `review ${w.reviewers.map((id) => nameOf(id)).join('、')}${w.metaReviewers.length ? ` → meta review ${w.metaReviewers.map((id) => nameOf(id)).join('、')}` : ''}` : '不自动');
+
+function renderWorkflowPicker() {
+  const agents = state.roster?.agents ?? [];
+  const order = (ids) => agents.map((a) => a.id).filter((id) => ids.map(currentId).includes(id)); // Roster order; follows renames, drops removed ids
+  wfUi.reviewers = order(wfUi.reviewers);
+  wfUi.metaReviewers = order(wfUi.metaReviewers);
+  const picks = (key) => byHost(agents).map(([h, list]) => list.map((a) => `<label title="${esc(hostName(h))} · ${esc(a.label ?? a.model)}"><input type="checkbox" data-wf="${key}" value="${esc(a.id)}" ${wfUi[key].includes(a.id) ? 'checked' : ''}> ${esc(a.id)}</label>`).join('')).join('');
+  $('wf-reviewers').innerHTML = picks('reviewers');
+  $('wf-metas').innerHTML = picks('metaReviewers');
+  $('wf-blind').checked = wfUi.blind;
+  $('wf-effort').innerHTML = EFFORTS.filter(([v]) => v).map(([v, l]) => `<option value="${v}" ${v === wfUi.effort ? 'selected' : ''}>${l}</option>`).join('');
+  const w = wfOptions();
+  $('wf-summary').textContent = `答完后自动：${wfText(w)}${w ? `（${w.blind ? '匿名' : '实名'} · effort ${EFFORTS.find(([v]) => v === w.effort)?.[1] ?? w.effort}）` : ''}`;
+  $('fu-wf').disabled = !w;
+  if (!w) $('fu-wf').checked = false;
+  $('fu-wf-label').title = w ? `这一轮答完后：${wfText(w)}（设置在左边分发表单里）` : '先在左边分发表单的「答完后自动」里选 reviewer';
+}
+$('wf-box').addEventListener('change', (e) => {
+  const key = e.target.dataset.wf;
+  if (key) wfUi[key] = e.target.checked ? [...wfUi[key], e.target.value] : wfUi[key].filter((id) => id !== e.target.value);
+  if (e.target.id === 'wf-blind') wfUi.blind = e.target.checked;
+  if (e.target.id === 'wf-effort') wfUi.effort = e.target.value;
+  renderWorkflowPicker();
+  remember('workflow', wfUi);
+  if (state.current) renderBoard();
+});
+
+/** Agents of a round still answering (mirrors waitingFor in src/workflow.mjs). */
+function waitingFor(task, round) {
+  if (round === 1) return task.agents.filter((a) => a.status !== 'failed' && !(a.t?.firstTurnEnded && a.status !== 'manual')).map((a) => a.id);
+  return (task.followUps?.find((f) => f.round === round)?.agentIds ?? []).filter((id) => {
+    const f = task.agents.find((a) => a.id === id)?.followUp;
+    return f?.round === round && !['answered', 'skipped', 'failed'].includes(f.state);
+  });
+}
+
+const WF_STATE = { answers: '等全部答完', reviews: 'review 中', meta: 'meta review 中', done: '走完了', failed: '停了', cancelled: '已取消' };
+const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** One line above a round's review bar: where its Workflow is, or a button to give the round one. */
+function workflowLine(task, round) {
+  const wf = task.workflows?.[round];
+  if (!wf) {
+    const w = wfOptions();
+    const reviewed = (task.reviews ?? []).some((r) => (r.round ?? 1) === round);
+    return w && !reviewed ? `<div class="wf-line"><span class="meta">这一轮没设自动流程</span><button data-wf-start="${round}">答完后自动${esc(wfText(w))}</button></div>` : '';
+  }
+  const live = ['answers', 'reviews', 'meta'].includes(wf.state);
+  const since = Date.parse(wf.since);
+  let now = '';
+  if (wf.state === 'answers') {
+    const waiting = waitingFor(task, round);
+    now = waiting.length ? `还在等 ${waiting.map((id) => nameOf(id, task)).join('、')}，最晚 ${hhmm(since + 120 * 60_000)} 开始 review` : '马上开始 review';
+  } else if (wf.state === 'reviews') {
+    const busy = (task.reviews ?? []).filter((r) => wf.reviewIds.includes(r.id) && !r.result && r.agent.status !== 'failed' && !(r.agent.status !== 'running' && r.agent.t?.firstTurnEnded));
+    now = busy.length ? `还在等 ${busy.map((r) => nameOf(r.reviewerId, task)).join('、')}，最晚 ${hhmm(since + 60 * 60_000)} 开始 meta review` : wf.metaReviewers.length ? '马上开始 meta review' : '';
+  } else if (wf.state === 'meta') {
+    const busy = (task.metaReviews ?? []).filter((m) => wf.metaIds.includes(m.id) && !m.textAt && m.agent.status !== 'failed');
+    now = busy.length ? `还在等 ${busy.map((m) => nameOf(m.reviewerId, task)).join('、')}` : '';
+  } else if (wf.state === 'failed') now = wf.errors?.at(-1) ?? '';
+  const cls = live ? 'running' : wf.state === 'done' ? 'idle' : wf.state === 'failed' ? 'failed' : '';
+  const errors = wf.errors?.length && wf.state !== 'failed' ? ` <span class="meta" title="${esc(wf.errors.join('\n'))}">（${wf.errors.length} 个没能开始）</span>` : '';
+  return `<div class="wf-line"><b>自动流程</b><span>${esc(wfText(wf))}</span><span class="badge ${cls}">${WF_STATE[wf.state] ?? esc(wf.state)}</span>${now ? `<span class="meta">${esc(now)}</span>` : ''}${errors}${live ? `<button data-wf-cancel="${round}">取消</button>` : ''}</div>`;
+}
+
+async function workflowAction(btn) {
+  const task = state.tasks.get(state.current);
+  const round = Number(btn.dataset.wfCancel ?? btn.dataset.wfStart) || 1;
+  if (btn.dataset.wfStart !== undefined && !confirm(`给${task.followUps?.length ? `第 ${round} 轮` : '这个 Task'}设自动流程：答完后${wfText(wfOptions())}？\n\n已经答完的话会马上开始 review。`)) return;
+  btn.disabled = true;
+  try {
+    await post('/api/workflow', btn.dataset.wfCancel !== undefined ? { dir: task.dir, round, cancel: true } : { dir: task.dir, round, workflow: wfOptions() });
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- dispatch
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const agents = pickedAgents();
+  if (!agents.length) return toast('至少选一个 Agent');
+  const picked = state.roster.agents.filter((a) => agents.includes(a.id));
+  const effort = $('effort').value;
+  const desc = picked.map((a) => `${a.id}（${a.label ?? a.model} · ${effectiveEffort(a, effort)}）`).join('\n');
+  const wf = wfOptions();
+  if (!confirm(`分发给 ${picked.length} 个 Agent？\n\n${desc}\n\n答完后自动：${wfText(wf)}`)) return;
+  $('go').disabled = true;
+  try {
+    const attachments = await Promise.all(state.files.map(async (f) => ({ name: f.name, b64: await toB64(f) })));
+    const { task } = await post('/api/tasks', { name: $('name').value.trim(), parent: $('parent').value.trim(), query: $('query').value, agents, attachments, effort, workflow: wf });
+    state.tasks.set(task.dir, task);
+    state.current = task.dir;
+    state.files = [];
+    addFiles([]);
+    renderBoard();
+    toast(`Task ${task.name} 已创建，开始分发`);
+  } catch (err) {
+    toast(`分发失败：${err.message}`);
+  } finally {
+    $('go').disabled = false;
+  }
+};
+
+// ---------------------------------------------------------------- board
+const STATUS = { queued: '排队', dispatching: '分发中', running: '运行中', 'needs-input': '等你回答', idle: '空闲', failed: '失败', manual: '等你发送' };
+const ago = (iso) => {
+  if (!iso) return '';
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  return s < 60 ? `${Math.round(s)} 秒前` : s < 3600 ? `${Math.round(s / 60)} 分钟前` : `${Math.round(s / 3600)} 小时前`;
+};
+const dur = (a, b) => {
+  if (!a) return '';
+  const s = Math.max(0, ((b ? Date.parse(b) : Date.now()) - Date.parse(a)) / 1000);
+  return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h${Math.round((s % 3600) / 60)}m`;
+};
+
+const FU_STATE = { queued: '排队', sending: '发送中', waiting: '等你粘贴', sent: '已发送', answered: '答完', skipped: '没发送', failed: '发送失败' };
+
+function buttons(a) {
+  const b = [];
+  if (a.ids?.guiId || a.ids?.threadId || a.ids?.composerId || a.ids?.conversationId || a.status === 'manual') b.push(['open', a.host === 'codex' && a.handoff === 'pending' && a.status === 'running' ? null : '打开会话']);
+  if (a.host === 'claude' && a.handoff === 'pending' && a.ids?.bgId) b.push(['watch', '终端里看']);
+  if (a.host === 'claude' && a.handoff === 'pending' && ['running', 'needs-input'].includes(a.status)) b.push(['import', '现在导入']);
+  if (a.status === 'failed' || a.handoff === 'failed') b.push(['retry', '重试']);
+  if (['failed', 'queued'].includes(a.status) || (a.status === 'running' && a.route !== 'prefill' && !a.ids?.sessionId && !a.ids?.threadId && !a.ids?.composerId)) b.push(['prefill', '改用预填']);
+  return b.filter(([, label]) => label);
+}
+
+function card(task, a) {
+  const logs = state.logs.get(`${task.dir}|${a.id}`) ?? [];
+  const verified = a.modelVerified === false ? ' · <span style="color:var(--warn)">模型待确认</span>' : '';
+  const handoff = (a.handoff === 'pending' ? ' · 第一轮结束后交给 GUI' : a.handoff === 'done' ? ' · 已在 GUI' : '') + (a.addedAt ? ' · 补充' : '');
+  // Once later rounds are stacked above, this card shows round 1; the live status lives in the newest round.
+  const stacked = Boolean(a.followUp) && Boolean(a.t?.firstTurnEnded);
+  const cls = stacked ? 'idle' : a.status;
+  const summary = stacked ? a.rounds?.[1]?.summary ?? a.summary : a.summary;
+  return `<div class="card ${esc(cls)}" data-id="${esc(a.id)}">
+    <div class="card-top"><b>answer · ${esc(nameOf(a.id, task))}</b><span class="badge ${esc(cls)}">${stacked ? '答完' : STATUS[a.status] ?? esc(a.status)}</span>
+      <span class="meta">${esc(a.host)} · ${esc(a.label ?? a.model)}${a.effortUsed ?? a.effort ? ` · ${esc(a.effortUsed ?? a.effort)}` : ''} · ${esc(a.route)}${handoff}${verified}</span></div>
+    <div class="meta">第一轮 ${dur(a.t?.started, a.t?.firstTurnEnded)}${a.t?.lastActivity ? ` · 最近活动 ${ago(a.t.lastActivity)}` : ''}${a.activity && !stacked ? ` · ${esc(a.activity)}` : ''}</div>
+    ${a.step && !stacked ? `<div class="step">${esc(a.step)}</div>` : ''}
+    ${a.error ? `<div class="error">${esc(a.error.step)}：${esc(a.error.message)}</div>` : ''}
+    ${summary ? `<div class="summary">${esc(summary)}</div>` : ''}
+    <div class="actions">${[...buttons(a), ...((task.steers ?? []).some((st) => st.results?.[a.id]?.state === 'waiting') ? [['copy-steer', '再复制一次插话'], ['skip-steer', '不插话了']] : [])].map(([act, label]) => `<button data-act="${act}">${label}</button>`).join('')}</div>
+    <details ${logs.length ? '' : 'hidden'}><summary>日志（${logs.length}）</summary><pre class="log">${esc(logs.slice(-40).map((l) => `${new Date(l.ts).toLocaleTimeString()} ${l.text}`).join('\n'))}</pre></details>
+  </div>`;
+}
+
+const reviewUi = { reviewer: null, blind: true, effort: 'max', ...recall('review', {}) }; // reviewing well needs a high effort
+
+/** Review controls for one round (all bars share the reviewer / blind / effort choice). */
+function reviewBar(task, round) {
+  const agents = state.roster?.agents ?? [];
+  reviewUi.reviewer = currentId(reviewUi.reviewer) ?? reviewUi.reviewer;
+  if (!agents.some((a) => a.id === reviewUi.reviewer)) reviewUi.reviewer = agents.find((a) => a.id === 'opus')?.id ?? agents[0]?.id;
+  const answered = round === 1
+    ? task.agents.filter((a) => Object.keys(a.ids ?? {}).length && a.status !== 'failed').length
+    : task.agents.filter((a) => ['sent', 'answered'].includes(roundOf(a, round).state)).length;
+  const label = task.followUps?.length ? `review 第 ${round} 轮（${answered} 个 answer）` : `review 全部 answer（${answered}）`;
+  return `${workflowLine(task, round)}<div class="review-bar">reviewer
+    <select data-review="reviewer">${byHost(agents).map(([h, list]) => `<optgroup label="${esc(hostName(h))}">${list.map((a) => `<option value="${esc(a.id)}" ${a.id === reviewUi.reviewer ? 'selected' : ''}>${esc(a.id)} · ${esc(a.label ?? a.model)}</option>`).join('')}</optgroup>`).join('')}</select>
+    <label><input type="checkbox" data-review="blind" ${reviewUi.blind ? 'checked' : ''}> 匿名</label>
+    review effort <select data-review="effort">${EFFORTS.map(([v, l]) => `<option value="${v}" ${v === reviewUi.effort ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <button data-review-start="${round}" ${answered ? '' : 'disabled'}>${label}</button>
+    <button data-meta-start="${round}" ${reviewsDone(task, round) ? '' : 'disabled'} title="meta review：再派一个 Agent 把这一轮的全部 answer 和 review 都看一遍，说说看法，再回答这一轮的问题">meta review（看 ${reviewsDone(task, round)} 份 review）</button></div>`;
+}
+
+/** Reviews of a round that have finished (what a Meta-review can read). */
+const reviewsDone = (task, round) => (task.reviews ?? []).filter((r) => (r.round ?? 1) === round && (r.result || r.agent.status === 'idle')).length;
+
+// ---------------------------------------------------------------- score stats (mirrors scoreStats in src/review.mjs)
+const baseModel = (m) => String(m ?? '').replace(/\[.*$/, '').trim().toLowerCase();
+const fmt1 = (x) => (x === null ? '—' : Number.isInteger(x) ? String(x) : x.toFixed(1));
+
+/** Average score and rank per Agent over a round's scored Reviews; `self`: a Reviewer scoring its own model. */
+function scoreStats(task, round) {
+  const reviews = (task.reviews ?? []).filter((r) => (r.round ?? 1) === round && r.result?.scores?.length);
+  const byAgent = new Map();
+  for (const r of reviews) {
+    for (const s of r.result.scores) {
+      const agent = task.agents.find((a) => a.id === s.agentId);
+      if (!agent || !Number.isFinite(Number(s.score))) continue;
+      const list = byAgent.get(agent.id) ?? [];
+      list.push({ reviewId: r.id, reviewerId: r.reviewerId, score: Number(s.score), self: baseModel(agent.model) === baseModel(r.agent.model) });
+      byAgent.set(agent.id, list);
+    }
+  }
+  const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const rows = [...byAgent].map(([agentId, scores]) => ({ agentId, scores, mean: mean(scores.map((s) => s.score)), meanOthers: mean(scores.filter((s) => !s.self).map((s) => s.score)) }));
+  rows.sort((a, b) => b.mean - a.mean || (b.meanOthers ?? -1) - (a.meanOthers ?? -1) || a.agentId.localeCompare(b.agentId));
+  rows.forEach((r, i) => (r.rank = i && r.mean === rows[i - 1].mean ? rows[i - 1].rank : i + 1));
+  // Reviewer columns: by the Reviewer's own average this round (its Agent id, else its model), best first.
+  const own = (r) => {
+    const mine = rows.filter((x) => x.agentId === r.reviewerId);
+    const same = mine.length ? mine : rows.filter((x) => baseModel(task.agents.find((a) => a.id === x.agentId)?.model) === baseModel(r.agent.model));
+    return same.length ? Math.max(...same.map((x) => x.mean)) : null;
+  };
+  const cols = reviews.map((r) => ({ id: r.id, reviewerId: r.reviewerId, own: own(r) }));
+  cols.sort((a, b) => (b.own ?? -1) - (a.own ?? -1) || a.reviewerId.localeCompare(b.reviewerId) || a.id.localeCompare(b.id));
+  return { reviews: cols, rows };
+}
+
+const statsUi = new Map(); // `${dir}|${round}` → open, once toggled
+const metaUi = new Map(); // `${dir}|${meta id}` → open, once its card was folded or unfolded
+const reviewFoldUi = new Map(); // `${dir}|${review id}` → open, the same for review cards
+
+/** One panel per round that has scores, newest first: average, rank, and every Reviewer's score. */
+function statsPanels(task) {
+  const rounds = [...new Set((task.reviews ?? []).filter((r) => r.result?.scores?.length).map((r) => r.round ?? 1))].sort((a, b) => b - a);
+  const byId = Object.fromEntries(task.agents.map((a) => [a.id, a]));
+  return rounds.map((round, i) => {
+    const st = scoreStats(task, round);
+    const anySelf = st.rows.some((r) => r.scores.some((s) => s.self));
+    const k = `${task.dir}|${round}`;
+    const head = `评分统计${task.followUps?.length ? ` · 第 ${round} 轮` : ''}`;
+    const dup = (r) => st.reviews.filter((x) => x.reviewerId === r.reviewerId).length > 1; // same Reviewer twice: tell them apart
+    const colHead = (r) => `<th class="rv" title="${esc(r.id)}：reviewer ${esc(nameOf(r.reviewerId, task))}${r.own === null ? '（没有答题）' : `，它自己这一轮平均 ${fmt1(r.own)}`}">${esc(nameOf(r.reviewerId, task))}${dup(r) ? ` · ${esc(r.id)}` : ''}<small class="meta">${r.own === null ? '—' : fmt1(r.own)}</small></th>`;
+    const cell = (row, r) => {
+      const s = row.scores.find((x) => x.reviewId === r.id);
+      if (!s) return '<td class="rv meta">—</td>';
+      return `<td class="rv"><span class="${s.self ? 'self' : ''}" ${s.self ? 'title="自评：reviewer 给自己同一个模型的 answer 打的分"' : ''}>${esc(s.score)}</span></td>`;
+    };
+    return `<details class="stats" data-stats-key="${esc(k)}" ${statsUi.get(k) ?? i === 0 ? 'open' : ''}>
+      <summary>${head} <span class="meta">· ${st.reviews.length} 份 review · reviewer 按自己这一轮的平均分从左到右排</span></summary>
+      <div class="scroll"><table><tr><th>#</th><th>Agent</th><th>平均</th>${anySelf ? '<th title="去掉 reviewer 给自己同一个模型打的分">不含自评</th>' : ''}${st.reviews.map(colHead).join('')}</tr>
+      ${st.rows.map((r) => `<tr><td class="rank">${r.rank}</td><td><b title="${esc(byId[r.agentId]?.label ?? byId[r.agentId]?.model ?? '')}">${esc(nameOf(r.agentId, task))}</b></td>
+        <td class="avg"><span class="num">${fmt1(r.mean)}</span><span class="bar"><i style="width:${Math.max(0, Math.min(100, r.mean * 10))}%"></i></span></td>
+        ${anySelf ? `<td>${fmt1(r.meanOthers)}</td>` : ''}
+        ${st.reviews.map((rv) => cell(r, rv)).join('')}</tr>`).join('')}
+      </table></div></details>`;
+  }).join('');
+}
+
+// a `path/in/code` worth opening: has a slash and ends in a file extension (or a slash for a folder), maybe :line;
+// not a pattern like answers/*_files/
+const PATHISH = /^(?![a-z]+:\/\/)[^\s*?{}]*\/[^\s*?{}]*?(?:\.[A-Za-z0-9]{1,8}|\/)(?::\d+)?$/;
+
+/**
+ * Enough Markdown for prose: paragraphs, headings, lists, quotes, tables, code, **bold**, links. Escapes first.
+ * Links to files (not http) cannot open from this page by themselves: their text, the address on hover. With `local`,
+ * they — and `paths/in/code` — open through the server, relative to the Workspace of the card they are in.
+ */
+function mdLite(src, { local = false } = {}) {
+  const span = (s) => s.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const fileLink = (html, target) => (local ? `<a class="local" href="#" data-path="${target}" title="${target}">${html}</a>` : `<span class="link" title="${target}">${html}</span>`);
+  const inline = (s) => {
+    const kept = []; // finished links, put back at the end so nothing inside them is rewritten twice
+    const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
+    const text = esc(s)
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, href) => keep(`<a href="${href}" target="_blank" rel="noopener">${span(t)}</a>`))
+      .replace(/\[([^\]]+)\]\(&lt;(.+?)&gt;\)/g, (_, t, target) => keep(fileLink(span(t), target))) // [text](<path with spaces>)
+      .replace(/\[([^\]]+)\]\(((?!https?:)[^)\s]+)\)/g, (_, t, target) => keep(fileLink(span(t), target)))
+      .replace(/`([^`]+)`/g, (m, c) => (local && PATHISH.test(c) ? keep(fileLink(`<code>${c}</code>`, c)) : m));
+    return span(text).replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
+  };
+  const cells = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const out = [];
+  let para = [];
+  let list = null;
+  let table = null;
+  let code = null;
+  const flush = () => {
+    if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
+    if (list) out.push(`<${list.tag}>${list.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${list.tag}>`);
+    if (table) out.push(`<table>${table.map((row, i) => `<tr>${row.map((c) => (i ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`)).join('')}</tr>`).join('')}</table>`);
+    para = [];
+    list = null;
+    table = null;
+  };
+  for (const line of String(src ?? '').split('\n')) {
+    if (code) {
+      if (/^\s*```/.test(line)) { out.push(`<pre>${esc(code.join('\n'))}</pre>`); code = null; } else code.push(line);
+      continue;
+    }
+    if (/^\s*```/.test(line)) { flush(); code = []; continue; }
+    const h = /^#{1,6}\s+(.*)$/.exec(line);
+    const li = /^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/.exec(line);
+    if (h) { flush(); out.push(`<h4>${inline(h[1])}</h4>`); }
+    else if (/^\s*\|.*\|\s*$/.test(line)) {
+      if (!table) flush();
+      if (!/^[\s|:-]+$/.test(line)) (table ??= []).push(cells(line));
+    } else if (li) {
+      const tag = li[1] ? 'ol' : 'ul';
+      if (para.length || table || (list && list.tag !== tag)) flush();
+      (list ??= { tag, items: [] }).items.push(li[2]);
+    } else if (!line.trim()) flush();
+    else if (list && /^\s+/.test(line)) list.items[list.items.length - 1] += ` ${line.trim()}`;
+    else { if (list || table) flush(); para.push(line.replace(/^>\s?/, '')); }
+  }
+  if (code) out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+  flush();
+  return out.join('');
+}
+
+/** Meta-review: what the Meta-reviewer said, in its own words, and its Handoff doc. Their links open the files. */
+function metaCard(task, meta) {
+  const a = meta.agent;
+  const local = { local: true };
+  const waiting = a.status === 'idle' && a.t?.firstTurnEnded ? '<div class="step">meta reviewer 已停下，正在读它的回复；一直没出现的话，打开会话看看。</div>' : '';
+  const handoff = meta.handoff
+    ? `<details ${meta.text ? '' : 'open'}><summary class="meta">交接文档 ${esc(meta.handoff.rel)}</summary><div class="md">${meta.handoff.text === null ? '<p class="meta">太大，没法在这里显示：打开它的文件夹看。</p>' : mdLite(meta.handoff.text, local)}</div></details>`
+    : '';
+  const k = `${task.dir}|${meta.id}`;
+  return `<details class="card metareview" data-id="${esc(a.id)}" data-meta-key="${esc(k)}" ${metaUi.get(k) ?? true ? 'open' : ''}>
+    <summary class="card-top" title="点一下收起 / 展开"><b>meta review · ${esc(nameOf(meta.reviewerId, task))}</b><span class="badge ${esc(a.status)}">${STATUS[a.status] ?? esc(a.status)}</span>
+      <span class="meta">${esc(a.host)} · ${esc(a.label ?? a.model)}${a.effortUsed ?? a.effort ? ` · ${esc(a.effortUsed ?? a.effort)}` : ''} · 看了 ${meta.reviewIds.length} 份 review</span></summary>
+    ${a.step && !meta.text ? `<div class="step">${esc(a.step)}</div>` : ''}
+    ${a.error ? `<div class="error">${esc(a.error.step)}：${esc(a.error.message)}</div>` : ''}
+    ${meta.text ? `<div class="md">${mdLite(meta.text, local)}</div>` : meta.textAt ? '' : waiting}
+    ${handoff}
+    ${meta.note ? `<details ${meta.text && meta.text.length > 600 ? '' : 'open'}><summary class="meta">它写的 ${esc(meta.note.rel)}</summary><div class="md">${mdLite(meta.note.text, local)}</div></details>` : ''}
+    <div class="actions">${[...buttons(a), ...(meta.handoff ? [['copy-handoff', '复制交接文档路径']] : []), ...(meta.files?.length ? [['open-folder', `打开它的文件夹（${meta.files.length} 个文件）`]] : [])].map(([act, label]) => `<button data-act="${act}">${label}</button>`).join('')}</div>
+  </details>`;
+}
+
+function reviewCard(task, review) {
+  const a = review.agent;
+  const r = review.result;
+  const byId = Object.fromEntries(task.agents.map((x) => [x.id, x]));
+  const table = r
+    ? `<table class="scores"><tr><th>#</th><th>Agent</th><th>分数</th><th>一句话理由</th>${r.guesses ? '<th>猜作者</th>' : ''}</tr>${r.scores
+        .map((s, i) => `<tr><td>${i + 1}</td><td><b>${esc(nameOf(s.agentId, task))}</b><br><small class="meta">${esc(byId[s.agentId]?.label ?? byId[s.agentId]?.model ?? '')}${review.blind ? ` · answer ${esc(s.label)}` : ''}</small></td><td class="score">${esc(s.score)}</td><td>${esc(s.reason)}</td>${r.guesses ? `<td title="${esc(s.guessWhy ?? '')}">${s.guess ? `${s.guessRight ? '✓' : '✗'} ${esc(s.guess)}` : ''}</td>` : ''}</tr>`)
+        .join('')}</table>${r.guesses ? `<div class="meta" style="margin-top:6px">作者猜测：猜中 ${r.guesses.right}/${r.guesses.total}${r.guesses.self === undefined ? '' : r.guesses.self ? ' · 认出了自己的 answer' : ' · 没认出自己的 answer'}（鼠标停在猜测上看依据）</div>` : ''}${r.summary ? `<div class="review-summary"><b>结论：</b>${esc(r.summary)}</div>` : ''}`
+    : a.status === 'idle'
+      ? '<div class="step">reviewer 已停下，但还没读到 scores.json / review.md——可以打开会话看看。</div>'
+      : '';
+  const extra = r || a.status === 'idle' ? [['answer-file', '打开综合答案'], ...(r?.notes === false ? [] : [['review-file', '打开 review.md']])] : [];
+  const k = `${task.dir}|${review.id}`;
+  return `<details class="card review" data-id="${esc(a.id)}" data-review-key="${esc(k)}" ${reviewFoldUi.get(k) ?? true ? 'open' : ''}>
+    <summary class="card-top" title="点一下收起 / 展开"><b>review · ${esc(nameOf(review.reviewerId, task))}</b><span class="badge ${esc(a.status)}">${STATUS[a.status] ?? esc(a.status)}</span>
+      <span class="meta">${esc(a.host)} · ${esc(a.label ?? a.model)}${a.effortUsed ?? a.effort ? ` · ${esc(a.effortUsed ?? a.effort)}` : ''} · ${review.blind ? '匿名' : '实名'} · ${Object.keys(review.mapping).length} 个 answer${review.skipped?.length ? `（${review.skipped.length} 个未作答）` : ''}</span></summary>
+    ${a.step && !r ? `<div class="step">${esc(a.step)}</div>` : ''}
+    ${a.error ? `<div class="error">${esc(a.error.step)}：${esc(a.error.message)}</div>` : ''}
+    ${table}
+    <div class="actions">${[...buttons(a), ...extra].map(([act, label]) => `<button data-act="${act}">${label}</button>`).join('')}</div>
+  </details>`;
+}
+
+// The follow-up box lives outside the re-rendered board so typing survives updates; drafts are kept per Task.
+// The follow-up box sends one message: idle Agents get a Follow-up (a new round), running ones a Steer (插话) into
+// the turn they are in. Running ones stay unticked unless nobody is idle, so a Follow-up never interrupts by accident.
+// The box lives outside the re-rendered board so typing survives updates; drafts are kept per Task.
+const fuUi = { dir: null, drafts: {}, picks: new Map() }; // agent id → ticked, once the user changed it
+
+const PENDING_STATES = ['queued', 'sending', 'waiting'];
+
+/** Mirrors messageRoute in src/task.mjs: 'follow-up', 'steer', or why the Agent cannot take a message now. */
+function messageRoute(task, a) {
+  if (!Object.keys(a.ids ?? {}).length) return '还没有会话';
+  if (PENDING_STATES.includes(a.followUp?.state)) return '上一条追问还没发完';
+  if ((task.steers ?? []).some((s) => PENDING_STATES.includes(s.results?.[a.id]?.state))) return '上一条插话还没发完';
+  if (a.status === 'idle') return 'follow-up';
+  if (['running', 'needs-input'].includes(a.status)) return 'steer';
+  return { failed: '分发失败', manual: '等你在 Host app 里发送', queued: '还在排队', dispatching: '还在分发' }[a.status] ?? a.status;
+}
+
+/** Who gets the message: { followUp: [ids], steer: [ids] }, from the defaults and the user's ticks. */
+function messageTargets(task) {
+  const routes = task.agents.map((a) => [a, messageRoute(task, a)]);
+  const anyIdle = routes.some(([, r]) => r === 'follow-up');
+  const ticked = (a, r) => fuUi.picks.get(a.id) ?? (r === 'follow-up' || !anyIdle);
+  return {
+    followUp: routes.filter(([a, r]) => r === 'follow-up' && ticked(a, r)).map(([a]) => a.id),
+    steer: routes.filter(([a, r]) => r === 'steer' && ticked(a, r)).map(([a]) => a.id),
+  };
+}
+
+const STEER_STATE = { queued: '排队', sending: '发送中', waiting: '等你粘贴', sent: '已插入', 'new-turn': '它刚好答完，作为新一轮发出', failed: '失败', skipped: '没发送' };
+
+/** Where the latest Steer stands, per Agent. */
+function steerLine(task) {
+  const st = task.steers?.at(-1);
+  if (!st) return '';
+  const parts = Object.entries(st.results ?? {}).map(([id, r]) => `${esc(nameOf(id, task))} <span class="meta"${r.error ? ` title="${esc(r.error)}"` : ''}>${STEER_STATE[r.state] ?? esc(r.state)}${r.error ? '（鼠标停在这里看原因）' : ''}</span>`);
+  return `插话 #${st.n} · ${esc(ago(st.createdAt))}：${parts.join(' · ')}`;
+}
+
+function renderFollowUp(task) {
+  $('followup').hidden = false;
+  if (fuUi.dir !== task.dir) {
+    if (fuUi.dir) fuUi.drafts[fuUi.dir] = $('fu-text').value;
+    $('fu-text').value = fuUi.drafts[task.dir] ?? '';
+    $('fu-files').value = '';
+    fuUi.picks = new Map();
+    fuUi.dir = task.dir;
+  }
+  const t = messageTargets(task);
+  const nextRound = (task.followUps?.length ?? 0) + 2;
+  $('fu-agents').innerHTML = task.agents
+    .map((a) => {
+      const r = messageRoute(task, a);
+      const can = r === 'follow-up' || r === 'steer';
+      const on = t.followUp.includes(a.id) || t.steer.includes(a.id);
+      const tip = r === 'follow-up' ? `空闲：追问，开始第 ${nextRound} 轮 · ${a.host} · ${a.label ?? a.model}` : r === 'steer' ? `还在跑：插话，进它当前这一轮（不开新一轮）· ${a.host}${a.host === 'claude' && a.handoff === 'pending' ? ' · 第一轮在后台：会先停下、导入桌面版' : ''}` : r;
+      return `<label class="${can ? '' : 'off'}" title="${esc(tip)}"><input type="checkbox" data-fu-agent="${esc(a.id)}" ${on ? 'checked' : ''} ${can ? '' : 'disabled'}> ${esc(nameOf(a.id, task))}${r === 'steer' ? ' <span class="steer-tag">插话</span>' : ''}</label>`;
+    })
+    .join('');
+  const n = t.followUp.length + t.steer.length;
+  $('fu-go').textContent = `发送（${n}）`;
+  $('fu-go').title = [t.followUp.length && `追问 ${t.followUp.length} 个（第 ${nextRound} 轮）`, t.steer.length && `插话 ${t.steer.length} 个（进当前这一轮）`].filter(Boolean).join(' · ');
+  $('fu-go').disabled = !n || !$('fu-text').value.trim();
+  $('fu-steer').innerHTML = steerLine(task);
+}
+
+// ---------------------------------------------------------------- adding Agents to a Task (round 1 only)
+const addUi = { dir: null, picked: new Set() };
+
+function renderAdd(task) {
+  if (addUi.dir !== task.dir) Object.assign(addUi, { dir: task.dir, picked: new Set() });
+  const have = new Set(task.agents.flatMap((a) => [a.id, nameOf(a.id)])); // under a former id it is there already
+  const missing = (state.roster?.agents ?? []).filter((a) => !have.has(a.id));
+  $('add-box').hidden = !missing.length;
+  for (const id of addUi.picked) if (have.has(id)) addUi.picked.delete(id);
+  $('add-agents').innerHTML = byHost(missing).map(([h, list]) => `<span class="meta">${esc(hostName(h))}</span>${list.map((a) => {
+    const off = hostHealth(a.host).bad;
+    return `<label class="${off ? 'off' : ''}" title="${esc(a.label ?? a.model)}"><input type="checkbox" data-add-agent="${esc(a.id)}" ${addUi.picked.has(a.id) && !off ? 'checked' : ''} ${off ? 'disabled' : ''}> ${esc(a.id)}</label>`;
+  }).join('')}`).join('');
+  const n = [...addUi.picked].filter((id) => missing.some((a) => a.id === id)).length;
+  $('add-go').textContent = `补充分发（${n}）`;
+  $('add-go').disabled = !n;
+}
+$('add-agents').addEventListener('change', (e) => {
+  const id = e.target.dataset.addAgent;
+  if (!id) return;
+  e.target.checked ? addUi.picked.add(id) : addUi.picked.delete(id);
+  renderAdd(state.tasks.get(state.current));
+});
+$('add-go').onclick = async () => {
+  const task = state.tasks.get(state.current);
+  const ids = [...addUi.picked];
+  const effort = task.effort ? `统一 effort ${task.effort}` : '各 Agent 的 Roster 默认 effort';
+  if (!ids.length || !confirm(`把 ${task.name} 的 Query 补发给 ${ids.join('、')}？\n\n同一个 Task folder、${effort}、第 1 轮的附件；之前的追问不会补发。`)) return;
+  $('add-go').disabled = true;
+  try {
+    const { added } = await post('/api/tasks/add', { dir: task.dir, agents: ids });
+    addUi.picked.clear();
+    toast(`已补充 ${added.join('、')}，开始分发`);
+  } catch (err) {
+    toast(`补充失败：${err.message}`);
+    renderAdd(task);
+  }
+};
+
+// ---------------------------------------------------------------- rounds, stacked newest first above the reviews
+const roundUi = new Map(); // `${dir}|${round}` → open, once the user has toggled that block
+
+const roundOf = (a, round) => a.rounds?.[round] ?? (a.followUp?.round === round ? a.followUp : {});
+
+function roundCard(task, fu, a) {
+  const r = roundOf(a, fu.round);
+  const latest = a.followUp?.round === fu.round; // only the latest round can be live
+  const live = latest && r.state === 'sent';
+  const label = (live && { running: '运行中', 'needs-input': '等你回答' }[a.status]) || FU_STATE[r.state] || '—';
+  const cls = r.state === 'answered' ? 'idle' : ['skipped', 'failed'].includes(r.state) ? 'failed' : r.state === 'waiting' ? 'manual' : live && a.status === 'needs-input' ? 'needs-input' : 'running';
+  const text =
+    r.state === 'answered' ? r.summary ?? (latest ? a.summary : null)
+    : live ? (a.summary && a.summary !== r.prevSummary ? a.summary : a.activity ? `正在用 ${a.activity}` : null)
+    : ['queued', 'sending', 'waiting'].includes(r.state) ? (latest ? a.step : null)
+    : r.error;
+  const time = r.sentAt ? dur(r.sentAt, r.answeredAt ?? (live ? null : r.sentAt)) : '';
+  const acts = [...(Object.keys(a.ids ?? {}).length ? [['open', '打开会话']] : []), ...(latest && r.state === 'waiting' ? [['copy-followup', '再复制追问'], ['skip-followup', '跳过这轮']] : [])];
+  return `<div class="card round-card ${cls}" data-id="${esc(a.id)}">
+    <div class="card-top"><b>answer · ${esc(nameOf(a.id, task))}</b><span class="badge ${cls}">${label}</span><span class="meta">${esc(a.label ?? a.model)}${time ? ` · ${time}` : ''}</span></div>
+    ${text ? `<div class="summary">${esc(text)}</div>` : ''}
+    <div class="actions">${acts.map(([act, l]) => `<button data-act="${act}">${l}</button>`).join('')}</div>
+  </div>`;
+}
+
+function roundBlock(task, fu, newest, reviews) {
+  const agents = fu.agentIds.map((id) => task.agents.find((a) => a.id === id)).filter(Boolean);
+  const count = (...states) => agents.filter((a) => states.includes(roundOf(a, fu.round).state)).length;
+  const k = `${task.dir}|${fu.round}`;
+  const notSent = fu.notSent?.length ? ` · 未发：${fu.notSent.map((x) => `${esc(nameOf(x.id, task))}（${esc(x.reason)}）`).join('、')}` : '';
+  return `<details class="round-block" data-round-key="${esc(k)}" ${roundUi.get(k) ?? newest ? 'open' : ''}>
+    <summary><b>第 ${fu.round} 轮</b><span class="meta">已发 ${count('sent', 'answered')}/${agents.length} · 答完 ${count('answered')}/${agents.length} · ${ago(fu.createdAt)}发出${notSent}</span>${fu.preview ? `<div class="round-q">${esc(fu.preview)}</div>` : ''}</summary>
+    ${reviewBar(task, fu.round)}
+    ${reviews}
+    ${agents.map((a) => roundCard(task, fu, a)).join('')}
+  </details>`;
+}
+
+$('fu-text').addEventListener('input', () => {
+  const task = state.tasks.get(state.current);
+  if (!task) return;
+  const t = messageTargets(task);
+  $('fu-go').disabled = !(t.followUp.length + t.steer.length) || !$('fu-text').value.trim();
+});
+$('fu-agents').addEventListener('change', (e) => {
+  const id = e.target.dataset.fuAgent;
+  if (!id) return;
+  fuUi.picks.set(id, e.target.checked);
+  renderFollowUp(state.tasks.get(state.current));
+});
+$('fu-go').onclick = async () => {
+  const task = state.tasks.get(state.current);
+  const t = messageTargets(task);
+  // Claude still in its background turn 1: nothing outside can type into it, so the Steer stops it and imports first
+  const stopping = t.steer.filter((id) => task.agents.find((a) => a.id === id)?.host === 'claude' && task.agents.find((a) => a.id === id)?.handoff === 'pending');
+  if (stopping.length && !confirm(`${stopping.join('、')} 的第一轮还在后台跑：插话会先停下这一轮、把会话导入 Claude 桌面版，再由你粘贴发送。继续？`)) return;
+  $('fu-go').disabled = true;
+  try {
+    const attachments = await Promise.all([...$('fu-files').files].map(async (f) => ({ name: f.name, b64: await toB64(f) })));
+    const workflow = $('fu-wf').checked ? wfOptions() : null;
+    const { followUp, steer } = await post('/api/followup', { dir: task.dir, text: $('fu-text').value, agents: [...t.followUp, ...t.steer], attachments, workflow, steer: true });
+    $('fu-text').value = '';
+    $('fu-files').value = '';
+    delete fuUi.drafts[task.dir];
+    fuUi.picks = new Map();
+    const sent = [...(followUp?.agentIds ?? []), ...(steer?.agentIds ?? [])];
+    const claude = task.agents.some((a) => sent.includes(a.id) && a.host === 'claude');
+    const what = [followUp && `第 ${followUp.round} 轮追问开始发送`, steer && `插话 #${steer.n} 发给 ${steer.agentIds.join('、')}`].filter(Boolean).join('；');
+    toast(`${what}${claude ? '；Claude 的会话会依次打开，按 Ctrl+V、回车' : ''}`);
+  } catch (err) {
+    toast(`发送失败：${err.message}`);
+  } finally {
+    renderFollowUp(state.tasks.get(state.current));
+  }
+};
+
+function renderBoard() {
+  const task = state.tasks.get(state.current);
+  renderRecent();
+  if (!task) return;
+  const open = new Set([...document.querySelectorAll('#board .card details[open]')].map((d) => d.closest('.card').dataset.id));
+  $('board-head').innerHTML = `<div class="board-head"><h2>${esc(task.name)}</h2><span class="hint">${esc(task.dir)}${task.effort ? ` · effort ${esc(task.effort)}` : task.cheap ? ' · 省钱测试' : ''}${task.attachments?.length ? ` · ${task.attachments.length} 个附件` : ''}${task.followUps?.length ? ` · 追问 ${task.followUps.length} 次` : ''}${task.steers?.length ? ` · 插话 ${task.steers.length} 次` : ''}</span></div>${statsPanels(task)}`;
+  renderFollowUp(task);
+  renderAdd(task);
+  const rounds = [...(task.followUps ?? [])].reverse();
+  // each Review sits with the round it covers (older Reviews have no round: they covered round 1)
+  const reviews = (round) =>
+    [...(task.metaReviews ?? [])].filter((m) => m.round === round).reverse().map((m) => metaCard(task, m)).join('') +
+    [...(task.reviews ?? [])].filter((r) => (r.round ?? 1) === round).reverse().map((r) => reviewCard(task, r)).join('');
+  $('board-body').innerHTML = `${rounds.map((fu, i) => roundBlock(task, fu, i === 0, reviews(fu.round))).join('')}
+    ${rounds.length ? '<div class="round-head">第 1 轮</div>' : ''}
+    ${reviewBar(task, 1)}
+    ${reviews(1)}
+    ${task.agents.map((a) => card(task, a)).join('')}`;
+  for (const id of open) document.querySelector(`#board .card[data-id="${CSS.escape(id)}"] details`)?.setAttribute('open', '');
+}
+
+$('board').onchange = (e) => {
+  const field = e.target.dataset.review;
+  if (field) { reviewUi[field] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; remember('review', reviewUi); }
+};
+
+$('board').onclick = async (e) => {
+  const link = e.target.closest('a.local[data-path]');
+  if (link) {
+    e.preventDefault();
+    try {
+      await post('/api/action', { dir: state.current, id: link.closest('.card').dataset.id, action: 'open-path', path: link.dataset.path });
+    } catch (err) {
+      toast(err.message);
+    }
+    return;
+  }
+  const head = e.target.closest('details.round-block > summary');
+  if (head) return roundUi.set(head.parentElement.dataset.roundKey, !head.parentElement.open); // the click then toggles it
+  const statsHead = e.target.closest('details.stats > summary');
+  if (statsHead) return statsUi.set(statsHead.parentElement.dataset.statsKey, !statsHead.parentElement.open);
+  const metaHead = e.target.closest('details.metareview > summary');
+  if (metaHead) return metaUi.set(metaHead.parentElement.dataset.metaKey, !metaHead.parentElement.open);
+  const reviewHead = e.target.closest('details.card.review > summary');
+  if (reviewHead) return reviewFoldUi.set(reviewHead.parentElement.dataset.reviewKey, !reviewHead.parentElement.open);
+  if (e.target.closest('button[data-meta-start]')) return startMeta(e.target.closest('button'));
+  if (e.target.closest('button[data-wf-cancel], button[data-wf-start]')) return workflowAction(e.target.closest('button'));
+  if (e.target.closest('button[data-review-start]')) return startReview(e.target.closest('button'));
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.closest('.card').dataset.id;
+  btn.disabled = true;
+  try {
+    await post('/api/action', { dir: state.current, id, action: btn.dataset.act });
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+async function startMeta(btn) {
+  const task = state.tasks.get(state.current);
+  const round = Number(btn.dataset.metaStart) || 1;
+  const n = reviewsDone(task, round);
+  const what = task.followUps?.length ? `第 ${round} 轮的全部 answer` : '全部 answer';
+  const running = (task.reviews ?? []).filter((r) => (r.round ?? 1) === round && !r.result && r.agent.status !== 'idle').length;
+  const note = running ? `\n\n还有 ${running} 份 review 没写完，meta review 看不到它们。` : '';
+  if (!confirm(`让 ${reviewUi.reviewer} 看完${what}和 ${n} 份 review，说说看法，再回答问题？${note}`)) return;
+  btn.disabled = true;
+  try {
+    await post('/api/meta', { dir: task.dir, reviewer: reviewUi.reviewer, effort: reviewUi.effort, round });
+    toast('meta review 已分发');
+  } catch (err) {
+    toast(`meta review 失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function startReview(btn) {
+  const task = state.tasks.get(state.current);
+  const round = Number(btn.dataset.reviewStart) || 1;
+  const busy = (round === 1
+    ? task.agents.filter((a) => ['queued', 'dispatching', 'running', 'needs-input'].includes(a.status))
+    : task.agents.filter((a) => roundOf(a, round).state === 'sent')
+  ).map((a) => a.id);
+  const note = busy.length ? `\n\n${busy.join('、')} 还没答完，review 只会看到它们目前的 answer。` : '';
+  const what = task.followUps?.length ? `第 ${round} 轮的 answer` : '全部 answer';
+  if (!confirm(`让 ${reviewUi.reviewer} review ${task.name} ${what}？${reviewUi.blind ? '（匿名）' : ''}${note}`)) return;
+  btn.disabled = true;
+  try {
+    await post('/api/review', { dir: task.dir, reviewer: reviewUi.reviewer, blind: reviewUi.blind, effort: reviewUi.effort, round });
+    toast('review 已分发');
+  } catch (err) {
+    toast(`review 失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderRecent() {
+  const items = state.recent ?? [];
+  $('recent').innerHTML = items.length
+    ? items.map((t) => `<a href="#" data-dir="${esc(t.dir)}" class="${t.dir === state.current ? 'current' : ''}">${esc(t.name)} <small class="meta">${new Date(t.createdAt).toLocaleString()}</small></a>`).join('')
+    : '<span class="meta">暂无</span>';
+}
+$('recent').onclick = async (e) => {
+  const a = e.target.closest('a[data-dir]');
+  if (!a) return;
+  e.preventDefault();
+  const res = await fetch(`/api/task?dir=${encodeURIComponent(a.dataset.dir)}`);
+  if (!res.ok) return toast('这个 Task 已不存在');
+  const { task, logs } = await res.json();
+  state.tasks.set(task.dir, task);
+  for (const [id, list] of Object.entries(logs)) state.logs.set(`${task.dir}|${id}`, list);
+  state.current = task.dir;
+  renderBoard();
+};
+
+// ---------------------------------------------------------------- live updates
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('hello', (e) => {
+    const snap = JSON.parse(e.data);
+    state.roster = snap.roster;
+    state.doctor = snap.doctor;
+    state.recent = snap.recent;
+    for (const t of snap.tasks) state.tasks.set(t.dir, t);
+    if (!$('parent').value) $('parent').value = snap.mruParents?.[0] ?? snap.roster.defaults?.parent ?? '';
+    $('parents').innerHTML = (snap.mruParents ?? []).map((p) => `<option value="${esc(p)}">`).join('');
+    const fromHash = decodeURIComponent(location.hash.slice(1));
+    if (fromHash && state.tasks.has(fromHash)) state.current = fromHash; // opened from a notification
+    state.current ??= snap.recent?.find((t) => state.tasks.has(t.dir))?.dir ?? null;
+    renderDoctor();
+    renderPreview();
+    renderBoard();
+  });
+  es.addEventListener('task', (e) => {
+    const t = JSON.parse(e.data);
+    state.tasks.set(t.dir, t);
+    state.current = t.dir; // a new Task (from this page or the CLI) takes over the board
+    state.recent = [{ dir: t.dir, name: t.name, createdAt: t.createdAt }, ...(state.recent ?? []).filter((x) => x.dir !== t.dir)];
+    renderBoard();
+  });
+  es.addEventListener('agent', (e) => {
+    const { dir, agent } = JSON.parse(e.data);
+    const t = state.tasks.get(dir);
+    if (!t) return;
+    t.agents = t.agents.map((a) => (a.id === agent.id ? agent : a));
+    for (const r of t.reviews ?? []) if (r.agent.id === agent.id) r.agent = agent;
+    for (const m of t.metaReviews ?? []) if (m.agent.id === agent.id) m.agent = agent;
+    if (dir === state.current) renderBoard();
+  });
+  es.addEventListener('review', (e) => {
+    const { dir, review } = JSON.parse(e.data);
+    const t = state.tasks.get(dir);
+    if (!t) return;
+    t.reviews = (t.reviews ?? []).map((r) => (r.id === review.id ? review : r));
+    if (dir === state.current) renderBoard();
+  });
+  es.addEventListener('update', (e) => {
+    // a Task changed on the server's own initiative (a Workflow step): refresh it without switching the board
+    const t = JSON.parse(e.data);
+    state.tasks.set(t.dir, t);
+    if (t.dir === state.current) renderBoard();
+  });
+  es.addEventListener('meta', (e) => {
+    const { dir, meta } = JSON.parse(e.data);
+    const t = state.tasks.get(dir);
+    if (!t) return;
+    t.metaReviews = (t.metaReviews ?? []).map((m) => (m.id === meta.id ? meta : m));
+    if (dir === state.current) renderBoard();
+  });
+  es.addEventListener('log', (e) => {
+    const { dir, id, ts, text } = JSON.parse(e.data);
+    const k = `${dir}|${id}`;
+    const list = state.logs.get(k) ?? [];
+    list.push({ ts, text });
+    state.logs.set(k, list.slice(-300));
+    if (dir === state.current) renderBoard();
+  });
+  es.addEventListener('doctor', (e) => { state.doctor = JSON.parse(e.data); renderDoctor(); });
+}
+
+window.addEventListener('hashchange', () => {
+  const dir = decodeURIComponent(location.hash.slice(1));
+  if (dir && state.tasks.has(dir)) { state.current = dir; renderBoard(); }
+});
+// ---------------------------------------------------------------- quota
+const PLAN = { pro: 'Pro', pro_plus: 'Pro+', plus: 'Plus', ultra: 'Ultra', team: 'Team', business: 'Business', free: 'Free' };
+let quotaRetry = null;
+async function loadQuota(refresh = false) {
+  clearTimeout(quotaRetry);
+  $('quota').textContent = '额度读取中…';
+  try {
+    const q = await (await fetch(`/api/quota${refresh ? '?refresh' : ''}`)).json();
+    const host = (name, d) => {
+      if (d.error) return `<span class="host" title="${esc(d.error)}"><b>${name}</b> 读取失败</span>`;
+      if (d.offline) return `<span class="host" title="${esc(d.note ?? '')}"><b>${name}</b> 没开</span>`;
+      const plan = d.plan ? ` ${PLAN[d.plan] ?? d.plan}` : '';
+      const wins = d.windows.map((w) => {
+        const cls = w.usedPercent >= 80 ? 'bad' : w.usedPercent >= 50 ? 'warn' : '';
+        return `<span class="win" title="${esc(w.label)}：已用 ${w.usedPercent}%${w.resets ? `，${esc(w.resets)} 重置` : ''}"><span class="bar"><i class="${cls}" style="width:${Math.min(100, w.usedPercent)}%"></i></span>${esc(w.label.replace('本周 · 全部模型', '本周').replace('5 小时窗口', '5h').replace('本月 · 包含额度', '本月').replace('本月 · ', ''))} ${w.usedPercent}%</span>`;
+      });
+      const tip = [d.note, d.onDemand ? `按量计费：${d.onDemand === 'Disabled' ? '未开启' : d.onDemand}` : null].filter(Boolean).join('；');
+      const link = d.link ? `<a href="${esc(d.link)}" target="_blank" rel="noopener" title="${esc(tip)}">${d.windows.length ? '↗' : '用量 ↗'}</a>` : '';
+      return `<span class="host"><b>${name}${plan}</b>${wins.join('')}${link}</span>`;
+    };
+    $('quota').innerHTML = `${host('Codex', q.codex)}${host('Claude', q.claude)}${q.antigravity ? host('Antigravity', q.antigravity) : ''}${host('Cursor', q.cursor)}`;
+    // an app that failed or was not up yet (right after login, say): look again soon instead of in 5 minutes
+    if ([q.codex, q.claude, q.antigravity, q.cursor].some((d) => d?.error || d?.offline)) quotaRetry = setTimeout(() => loadQuota(true), 30_000);
+  } catch (err) {
+    $('quota').textContent = `额度读取失败：${err.message}`;
+  }
+}
+$('quota').onclick = (e) => { if (!e.target.closest('a')) loadQuota(true); };
+loadQuota();
+setInterval(() => loadQuota(), 5 * 60_000);
+
+$('recheck').onclick = async () => { $('recheck').disabled = true; try { state.doctor = await post('/api/doctor', {}); renderDoctor(); } catch (err) { toast(err.message); } finally { $('recheck').disabled = false; } };
+for (const id of ['name', 'parent', 'query']) $(id).addEventListener('input', renderPreview);
+$('agents').addEventListener('change', renderPreview);
+$('effort').value = recall('effort', '');
+$('effort').addEventListener('change', () => remember('effort', $('effort').value));
+setInterval(() => state.current && renderBoard(), 15_000);
+connect();
+</script>
+</body>
+</html>

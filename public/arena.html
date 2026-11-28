@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fanout Arena</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2026; --muted: #69707d; --line: #e3e6eb;
+    --accent: #3b5bdb; --accent-text: #ffffff; --warn: #e67700; --ok: #2b8a3e; --bad: #c92a2a;
+    --chip: #f1f3f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171b; --panel: #1d2026; --text: #e7e9ee; --muted: #9aa1ad; --line: #2c313a;
+      --accent: #748ffc; --accent-text: #0b0d12; --warn: #ffa94d; --ok: #69db7c; --bad: #ff8787;
+      --chip: #262a31;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Noto Sans CJK SC", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; display: flex; align-items: center; gap: 8px; }
+  header a { color: var(--accent); text-decoration: none; font-size: 13px; }
+  main { padding: 16px 20px; max-width: 1280px; }
+  @media (max-width: 700px) { main { padding: 12px 16px; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 14px; margin: 0 0 2px; }
+  .meta, .note { color: var(--muted); font-size: 12px; }
+  .note { margin: 8px 0 0; line-height: 1.6; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 12.5px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 3px 0 3px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+  th.l, td.l { text-align: left; padding-left: 12px; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  th { color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; }
+  th.sorted::after { content: ' ▾'; }
+  th.sorted.asc::after { content: ' ▴'; }
+  td.name b { font-weight: 600; }
+  .num { display: inline-block; min-width: 2.2em; }
+  .bar { display: inline-block; width: 44px; height: 5px; border-radius: 3px; background: var(--chip); vertical-align: middle; margin-left: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar.wide { width: 80px; }
+  .num.r { min-width: 2.6em; }
+  .warn { color: var(--warn); }
+  .dim { color: var(--muted); }
+  label.toggle { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><img src="/icon.svg" alt="" width="22" height="22">fanout Arena</h1>
+  <a href="/">← 看板</a>
+  <span class="meta" id="summary">读取中…</span>
+  <label class="toggle"><input type="checkbox" id="spikes"> 包括测试 Task</label>
+</header>
+<main>
+  <section class="panel">
+    <h2>选手</h2>
+    <div class="meta">同一个模型在不同 Host app 里算不同的选手。只看第 1 轮：分数来自评审，用时是第一轮的。默认按 Arena 分排，点表头可换。</div>
+    <div class="scroll"><table id="contestants"></table></div>
+    <p class="note">
+      Arena 分：每份评审里，两份回答分数不同就算高的赢一场（同分不算，评审人自己的模型不算），用 Bradley–Terry 模型算出强弱，换算成 Elo 式的分数（1000 = 平均选手，高 400 分 ≈ 赢面 10:1）。只看同一份评审里谁高谁低，所以题目难易不影响；人人同分的简单题不提供信息，也不会拉低谁。后面的小字是按 Task 重新抽样 200 次的 95% 区间，参赛少的选手区间宽。
+      条的长度按 Arena 分，最高分满格。
+      纯实力：Arena 分换成百分比——和全场其他选手在同一道题上各比一次，平均能赢几成。100% = 谁都赢，全场平均正好 50%；悬停看 95% 区间。
+      平均分：每个 Task 里评审给它的平均分（不含评审人给自己同一个模型打的分），再在 Task 之间平均；会受题目难易影响，简单题参加得多分就高。
+      名次：每个 Task 里的实际排名换成百分位（100% = 第一，0% = 最后）再平均；各人碰上的对手和题目不一样，所以和纯实力不完全一致。用时：从开始到第一轮结束。
+      额度用完、连接出错、第一轮没结束或没有回答的那几次不是模型的问题，哪一列都不算（悬停「参赛」看是哪几次）。
+    </p>
+  </section>
+  <section class="panel">
+    <h2>评审人</h2>
+    <div class="meta">它当评审人时的样子（所有轮次）。</div>
+    <div class="scroll"><table id="reviewers"></table></div>
+    <p class="note">
+      平均给分：手松还是手紧。猜作者：匿名评审里猜中的比例；认出自己：参赛者里有它自己时，它有没有认出自己的回答。
+      偏袒自己：它给自己同一个模型的回答打的分，比其他评审给同一份回答的平均分高多少（正数 = 偏袒）。
+    </p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const dash = '<span class="dim">—</span>';
+const fmt1 = (x) => (x === null || x === undefined ? dash : Number.isInteger(x) ? String(x) : x.toFixed(1));
+const pct = (x) => (x === null || x === undefined ? dash : `${Math.round(x * 100)}%`);
+const dur = (s) => (s === null || s === undefined ? dash : s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.floor(s / 3600)}h${String(Math.round((s % 3600) / 60)).padStart(2, '0')}m`);
+const signed = (x) => (x === null || x === undefined ? dash : `${x > 0 ? '+' : ''}${x.toFixed(1)}`);
+let topRating = 1; // the highest Arena 分 on the page: its bar is full
+const arenaCell = (r) => {
+  if (r.rating === null || r.rating === undefined) return dash;
+  const width = Math.max(0, Math.min(100, (100 * r.rating) / topRating)).toFixed(1);
+  const range = r.low === null || r.low === undefined ? '' : `${Math.round(r.low)}–${Math.round(r.high)}`;
+  return `<b class="num r">${Math.round(r.rating)}</b><span class="bar wide"><i style="width:${width}%"></i></span> <small class="dim" title="95% 区间（按 Task 重新抽样 200 次）；比较 ${r.comparisons} 次">${range}</small>`;
+};
+const strengthCell = (r) => {
+  if (r.strength === null || r.strength === undefined) return dash;
+  const range = r.strengthLow === null || r.strengthLow === undefined ? '' : `；95% 区间 ${pct(r.strengthLow)}–${pct(r.strengthHigh)}`;
+  return `<span title="和全场其他选手在同一道题上各比一次，平均能赢 ${pct(r.strength)}${range}">${pct(r.strength)}</span>`;
+};
+const played = (r) => `正常完成 ${r.tasks} 个 Task，其中 ${r.scored} 个有评分` + (r.excluded ? `\n另有 ${r.excluded} 次剔除（不是模型的问题，不算）：\n${r.excludedWhy.join('\n')}` : '');
+
+// column: [label, sort key (row → number|string), cell (row → html), title, alignLeft]
+const CONTESTANT_COLS = [
+  ['#', null, (r, i) => `<span class="dim">${i + 1}</span>`],
+  ['选手', (r) => r.name, (r) => `<b title="${esc(r.taskNames.join('、'))}">${esc(r.name)}</b>`, '', true],
+  ['Host app', (r) => r.hostName, (r) => `<span class="dim">${esc(r.hostName)}</span>`, '', true],
+  ['参赛', (r) => r.tasks, (r) => `<span title="${esc(played(r))}">${r.tasks}</span>`, '正常完成的 Task 数；悬停看剔除了哪几次'],
+  ['Arena 分', (r) => r.rating, arenaCell, '两两比较的 Bradley–Terry 分，1000 = 平均选手；不受题目难易影响。条按分数，最高分满格', true],
+  ['纯实力', (r) => r.strength, strengthCell, 'Arena 分换成百分比：和全场其他选手同题各比一次，平均能赢几成；全场平均 50%'],
+  ['平均分', (r) => r.scoreOthers, (r) => (r.scoreOthers === null || r.scoreOthers === undefined ? dash : r.scoreOthers.toFixed(1)), '每个 Task 里评审给它的平均分（不含自评），再在 Task 之间平均；会受题目难易影响'],
+  ['名次', (r) => r.position, (r) => pct(r.position), '实际排名百分位的平均：100% = 每次都第一'],
+  ['第一', (r) => r.wins, (r) => (r.wins ? r.wins : dash), '在多少个 Task 里平均分排第一（并列也算）'],
+  ['用时', (r) => r.time, (r) => `<span title="中位数 ${esc(r.timeMedian === null ? '—' : dur(r.timeMedian).replace(/<[^>]+>/g, ''))}，${r.timed} 次">${dur(r.time)}</span>`, '第一轮从开始到结束的平均时间'],
+];
+const REVIEWER_COLS = [
+  ['评审人', (r) => r.name, (r) => `<b>${esc(r.name)}</b>`, '', true],
+  ['Host app', (r) => r.hostName, (r) => `<span class="dim">${esc(r.hostName)}</span>`, '', true],
+  ['评审', (r) => r.reviews, (r) => r.reviews, '写出了评分表的评审次数'],
+  ['平均给分', (r) => r.given, (r) => fmt1(r.given), '它给所有回答的平均分'],
+  ['猜作者', (r) => r.guessRate, (r) => `<span title="${r.guessTotal} 次猜测">${pct(r.guessRate)}</span>`, '匿名评审里猜中作者的比例'],
+  ['认出自己', (r) => r.selfKnownRate, (r) => `<span title="${r.selfSeen} 次">${pct(r.selfKnownRate)}</span>`, '参赛者里有它自己时，认出自己回答的比例'],
+  ['偏袒自己', (r) => r.selfBias, (r) => `<span class="${r.selfBias > 0.5 ? 'warn' : ''}" title="${r.selfScored} 份自己的回答">${signed(r.selfBias)}</span>`, '给自己同一个模型打的分，比其他评审给同一份回答的平均分高多少'],
+];
+
+const sortState = { contestants: { col: 4, asc: false }, reviewers: { col: 2, asc: false } }; // Arena 分, 评审
+let data = null;
+
+function renderTable(id, cols, rows) {
+  const st = sortState[id];
+  const key = cols[st.col]?.[1];
+  const sorted = key
+    ? [...rows].sort((a, b) => {
+        const x = key(a);
+        const y = key(b);
+        if (x === null || x === undefined) return 1; // empty cells last either way
+        if (y === null || y === undefined) return -1;
+        const c = typeof x === 'string' ? x.localeCompare(y) : x - y;
+        return st.asc ? c : -c;
+      })
+    : rows;
+  $(id).innerHTML =
+    `<tr>${cols.map(([label, k, , title, left], i) => `<th data-col="${i}" class="${left ? 'l' : ''} ${i === st.col ? `sorted${st.asc ? ' asc' : ''}` : ''}" ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</th>`).join('')}</tr>` +
+    sorted.map((r, i) => `<tr>${cols.map(([, , cell, , left]) => `<td class="${left ? 'l name' : ''}">${cell(r, i)}</td>`).join('')}</tr>`).join('');
+}
+
+function render() {
+  if (!data) return;
+  $('summary').textContent = `${data.tasks} 个 Task · ${data.contestants.length} 个选手 · ${data.reviewers.length} 个评审人${data.includeSpikes ? '（含测试 Task）' : ''}`;
+  topRating = Math.max(1, ...data.contestants.map((c) => c.rating ?? 0));
+  renderTable('contestants', CONTESTANT_COLS, data.contestants);
+  renderTable('reviewers', REVIEWER_COLS, data.reviewers);
+}
+
+for (const id of ['contestants', 'reviewers']) {
+  $(id).addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-col]');
+    if (!th) return;
+    const col = Number(th.dataset.col);
+    const cols = id === 'contestants' ? CONTESTANT_COLS : REVIEWER_COLS;
+    if (!cols[col][1]) return;
+    const st = sortState[id];
+    st.asc = st.col === col ? !st.asc : typeof cols[col][1](data[id][0] ?? {}) === 'string';
+    st.col = col;
+    render();
+  });
+}
+
+async function load() {
+  $('summary').textContent = '读取中…';
+  const res = await fetch(`/api/arena${$('spikes').checked ? '?spikes=1' : ''}`);
+  if (!res.ok) {
+    $('summary').textContent = `读取失败：${res.status}`;
+    return;
+  }
+  data = await res.json();
+  render();
+}
+$('spikes').onchange = load;
+load();
+</script>
+</body>
+</html>
