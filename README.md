@@ -97,7 +97,7 @@ A task lives in `<parent>/<Task>/`: one workspace per agent (`<Task>-<agent>/`, 
 
 - [docs/internals.zh-CN.md](docs/internals.zh-CN.md): the full manual and reverse-engineering notes (in Chinese).
 - [UBIQUITOUS_LANGUAGE.md](UBIQUITOUS_LANGUAGE.md): the glossary (Task, Agent, Workspace, Route, Answer, Review, Meta review…).
-- **Desk**, fanout's sibling, is a session viewer that tracks every running session and keeps their priorities. It lives in its own repository.
+- **[Desk](https://github.com/Mike31nb-cuhk/Desk)**, fanout's sibling, is a session viewer that tracks every running session and keeps their priorities.
 
 ## License
 

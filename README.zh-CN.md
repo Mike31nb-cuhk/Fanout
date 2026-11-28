@@ -101,7 +101,7 @@ fanout quota | doctor | stop | setup [--undo]
 
 - [docs/internals.zh-CN.md](docs/internals.zh-CN.md)：完整说明和逆向笔记。
 - [UBIQUITOUS_LANGUAGE.md](UBIQUITOUS_LANGUAGE.md)：术语表。
-- **Desk** 是 fanout 的姊妹项目，一个会话查看器：记录所有正在运行的 session，维护优先级。它在单独的仓库里。
+- **[Desk](https://github.com/Mike31nb-cuhk/Desk)** 是 fanout 的姊妹项目，一个会话查看器：记录所有正在运行的 session，维护优先级。
 
 ## 许可
 
